@@ -1,0 +1,51 @@
+library(Seurat)
+library(tidyverse)
+library(dplyr)
+library(patchwork)
+library(Seurat)
+library(harmony)
+
+dir = c('Control/', "Pso/", "Pso+Curcumol/")
+names(dir) = c('Con', "Pso", "Pso+Curcumol")  
+
+dir = c('C57IMQ/', "CXCR6KO/")
+names(dir) = c('C57IMQ', "CXCR6KO")  
+
+counts <- Read10X(data.dir =dir)
+scRNA=CreateSeuratObject(counts,min.cells = 3,project="os",min.features = 300)
+
+scRNA[["mt_percent"]] <- PercentageFeatureSet(scRNA, pattern = "^MT-")
+HB_genes <- c("HBA1","HBA2","HBB","HBD","HBE1","HBG1","HBG2","HBM","HBQ1","HBZ")
+HB_m <- match(HB_genes, rownames(scRNA@assays$RNA))
+HB_genes <- rownames(scRNA@assays$RNA)[HB_m]
+HB_genes <- HB_genes[!is.na(HB_genes)]
+scRNA[["HB_percent"]] <- PercentageFeatureSet(scRNA, features=HB_genes)
+
+scRNA <- subset(scRNA,
+              subset = nFeature_RNA > 300 & nFeature_RNA < 7000 &
+                mt_percent < 10 &
+                HB_percent < 3 &
+                nCount_RNA < quantile(nCount_RNA,0.97) & nCount_RNA > 1000)
+
+seurat_combined <- NormalizeData(scRNA)
+seurat_combined <- FindVariableFeatures(seurat_combined)
+seurat_combined <- ScaleData(seurat_combined)
+seurat_combined <- RunPCA(seurat_combined, features = VariableFeatures(object = seurat_combined))
+
+scRNA1<-seurat_combined
+
+
+ElbowPlot(scRNA1,ndims=5,reduction = "pca")
+pc.num=1:5
+scRNA1<-FindNeighbors(scRNA1,dims = pc.num)
+scRNA1<-FindClusters(scRNA1,resolution = 1.0)
+scRNA1<-BuildClusterTree(scRNA1)
+PlotClusterTree(scRNA1)
+scRNA1=RunUMAP(scRNA1,dims = pc.num)
+
+DimPlot(scRNA1, reduction = "umap",#group.by = "orig.ident",
+        pt.size = 0.5,
+        label = T,label.box = F
+)+theme_dr(xlength = 0.22, ylength = 0.22,
+           arrow = grid::arrow(length = unit(0.15, "inches"), type = "closed")
+)+theme(panel.grid = element_blank())
